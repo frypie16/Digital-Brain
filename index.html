@@ -29,6 +29,7 @@
     </button>
     <button class="btn" data-action="open-settings">Edit brain</button>
     <button class="btn desktop-only" data-action="export">Save backup</button>
+    <button class="btn" data-action="open-import">Import notes</button>
     <button class="btn primary" data-action="open-ingest">Add shower thoughts</button>
   </nav>
 </header>
@@ -44,6 +45,8 @@
     <label class="switch"><input type="checkbox" id="show-sessions" checked> Show rings</label>
   </div>
   <ol class="session-list" id="session-list"></ol>
+  <div class="layers-head" id="source-head" hidden><h2>Imported notes</h2></div>
+  <ol class="session-list source-list" id="source-list" hidden></ol>
 </aside>
 
 <section class="panel detail" id="detail" hidden aria-live="polite"></section>
@@ -100,6 +103,17 @@
         <div><button class="btn primary" id="commit-btn" data-action="commit" disabled>Add to brain</button></div>
       </li>
     </ol>
+  </div>
+</dialog>
+
+<!-- Import notes -->
+<dialog id="import" aria-labelledby="import-title">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="import-title">Import notes</h2>
+      <button class="close" data-imp="close" aria-label="Close">×</button>
+    </div>
+    <div id="imp-body"></div>
   </div>
 </dialog>
 
@@ -179,8 +193,11 @@
 </dialog>
 
 <input type="file" id="file" accept=".json,application/json" hidden>
+<input type="file" id="imp-folder" webkitdirectory multiple hidden>
+<input type="file" id="imp-zip" accept=".zip,application/zip" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="app.js"></script>
+<script src="import.js"></script>
 </body>
 </html>

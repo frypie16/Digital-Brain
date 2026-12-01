@@ -30,6 +30,7 @@ const STARTER_THEMES = [
   { id: 'creative-tech', name: 'Creative tech experiments', description: 'Code, AI, and tools used creatively' },
   { id: 'travel', name: 'Travel', description: 'Places, trips, and what they spark' },
 ];
+const SOURCE_LABELS = { 'apple-notes': 'Apple Notes', notion: 'Notion', other: 'Imported notes' };
 const STATUSES = [['seed', 'Seed'], ['exploring', 'Exploring'], ['made', 'Made it'], ['parked', 'Parked']];
 const KINDS = ['idea', 'question', 'goal', 'plan', 'project', 'observation', 'feeling'];
 const LINK_TYPES = ['builds-on', 'answers', 'contrasts', 'related'];
@@ -245,6 +246,11 @@ function toGeminiError(status, data) {
   const err = (data && data.error) || {};
   const msg = err.message || `HTTP ${status}`;
   const extra = { status, detail: msg };
+  // 429s say how long to wait and whether the daily or the per-minute limit was hit.
+  const info = Array.isArray(err.details) ? err.details : [];
+  const delay = info.map(d => d && d.retryDelay).find(Boolean);
+  if (delay) extra.retryAfter = parseFloat(String(delay)) || undefined;
+  if (/PerDay/i.test(JSON.stringify(info)) || /per day/i.test(msg)) extra.daily = true;
   if (status === 400 && /api key/i.test(msg)) return new GeminiError('key', "Gemini didn't accept this API key. Check that you copied the whole key.", extra);
   if (status === 401 || status === 403) return new GeminiError('permission', 'Gemini refused this key. It may be unrestricted, blocked, or lack access to the Gemini API.', extra);
   if (status === 404) return new GeminiError('model', "This model isn't available to your key. Pick another model and test again.", extra);
@@ -511,7 +517,7 @@ ${transcript.trim()}
 """${shape}`;
 }
 
-function normalizeResult(o) {
+function normalizeResult(o, { allowEmpty = false } = {}) {
   if (!o || typeof o !== 'object') throw new Error("The reply wasn't a JSON object.");
   const warnings = [];
   const thoughts = (Array.isArray(o.thoughts) ? o.thoughts : []).filter(t => t && (t.title || t.text)).map((t, i) => ({
@@ -523,7 +529,7 @@ function normalizeResult(o) {
     themes: (Array.isArray(t.themes) ? t.themes : [t.themes]).filter(Boolean).map(String),
     actionable: !!t.actionable,
   }));
-  if (!thoughts.length) throw new Error('The reply has no thoughts in it. Try again, or check the transcript.');
+  if (!thoughts.length && !allowEmpty) throw new Error('The reply has no thoughts in it. Try again, or check the transcript.');
 
   const known = new Set(brain.themes.map(t => t.id));
   const byName = new Map(brain.themes.map(t => [t.name.toLowerCase(), t.id]));
@@ -806,9 +812,11 @@ function makeNodeObject(n) {
       halo.scale.set(r * 5, r * 5, 1);
       add(halo, 0.35);
     }
-    label = textSprite(trunc(n.name, 38), { px: 22, weight: 400, italic: true, color: cssVar('--ink'), worldH: 3.6 });
-    label.position.set(0, r + 3.4, 0);
-    add(label, 1);
+    g.userData.labelFactory = () => {
+      const l = textSprite(trunc(n.name, 38), { px: 22, weight: 400, italic: true, color: cssVar('--ink'), worldH: 3.6 });
+      l.position.set(0, r + 3.4, 0);
+      return l;
+    };
   }
   g.userData.mats = mats; g.userData.base = base; g.userData.label = label;
   objById.set(n.id, g);
@@ -818,12 +826,17 @@ function makeNodeObject(n) {
 
 function styleNode(n, g) {
   const f = ui.focus?.set, on = !f || f.has(n.id), sel = ui.selected === n.id;
+  const wantLabel = sel || (!!f && on && f.size <= 80);
+  if (!g.userData.label && g.userData.labelFactory && wantLabel) {
+    const l = g.userData.label = g.userData.labelFactory();
+    l.material.transparent = true; g.userData.mats.push(l.material); g.userData.base.push(1); g.add(l);
+  }
   g.userData.mats.forEach((m, i) => { m.opacity = g.userData.base[i] * (on ? 1 : 0.06); });
   const label = g.userData.label;
   if (label) {
     if (n.kind === 'theme') label.visible = true;
     else if (n.kind === 'session') label.visible = on;
-    else label.visible = sel || (!!f && on && f.size <= 80);
+    else label.visible = wantLabel;
   }
   g.scale.setScalar(sel ? 1.5 : 1);
 }
@@ -941,6 +954,11 @@ function computeFocusSet(type, id) {
       if (t.session) set.add('session:' + t.session);
       relatedIds(t.id).forEach(r => { const o = thoughtById(r); if (o) addThought(o); });
     }
+  } else if (type === 'source') {
+    brain.thoughts.filter(t => t.source === id).forEach(t => {
+      addThought(t);
+      relatedIds(t.id).forEach(r => { const o = thoughtById(r); if (o) addThought(o); });
+    });
   } else if (type === 'search') {
     const q = id.toLowerCase();
     brain.thoughts.filter(t => [t.title, t.text, t.quote].join(' ').toLowerCase().includes(q)).forEach(addThought);
@@ -957,6 +975,11 @@ function setFocus(type, id, { fit = true } = {}) {
 }
 
 function selectNode(id) {
+  if (id.startsWith('source:')) {
+    ui.selected = null; setFocus('source', id.slice(7)); renderDetail();
+    if (isMobile()) toggleLayers(false);
+    return;
+  }
   ui.selected = id;
   if (id.startsWith('theme:')) setFocus('theme', id.slice(6));
   else if (id.startsWith('session:')) setFocus('session', id.slice(8));
@@ -999,6 +1022,16 @@ const wildTicks = w => {
 function renderLayers() {
   if (!brain) return;
   $('#layer-all').classList.toggle('active', !ui.focus);
+  const srcCounts = {};
+  brain.thoughts.forEach(t => { if (t.source && t.source !== 'shower') srcCounts[t.source] = (srcCounts[t.source] || 0) + 1; });
+  const srcEntries = Object.entries(srcCounts);
+  $('#source-head').hidden = $('#source-list').hidden = !srcEntries.length;
+  $('#source-list').innerHTML = srcEntries.map(([id, n]) => {
+    const active = ui.focus?.type === 'source' && ui.focus.id === id;
+    return `<li><button class="session${active ? ' active' : ''}" data-action="select" data-id="source:${esc(id)}" aria-pressed="${active}">
+      <span class="s-title">${esc(SOURCE_LABELS[id] || id)}</span>
+      <span class="s-meta"><span>${esc(cap(count(n, 'thought')))}</span></span></button></li>`;
+  }).join('');
   const list = $('#session-list');
   const sessions = [...brain.sessions].sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
   if (!sessions.length) {
@@ -1063,7 +1096,7 @@ function thoughtDetail(tid) {
     <p class="d-text">${esc(t.text)}</p>
     ${t.quote ? `<blockquote>"${esc(t.quote)}"</blockquote>` : ''}
     ${themeChips(t.themes)}
-    ${s ? `<h3>From the session</h3><ul class="item-list"><li><button class="item" data-action="select" data-id="session:${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(fmtDate(s.date))}</small></button></li></ul>` : ''}
+    ${s ? `<h3>From the session</h3><ul class="item-list"><li><button class="item" data-action="select" data-id="session:${esc(s.id)}"><b>${esc(s.title)}</b><small>${esc(fmtDate(s.date))}</small></button></li></ul>` : (t.source && t.source !== 'shower' ? `<h3>From your notes</h3><p class="hint">${esc(SOURCE_LABELS[t.source] || t.source)}${t.sourceTitle ? `: ${esc(t.sourceTitle)}` : ''}</p>` : '')}
     <h3>${rel.length ? 'Connected thoughts' : 'No direct connections yet'}</h3>
     <ul class="item-list">${rel.map(({ other, l }) => thoughtItem(other, [l.type, l.why].filter(Boolean).join(': '))).join('')}</ul>
     <div class="d-footer"><button class="btn danger small" data-action="delete-thought" data-id="${esc(t.id)}">Delete thought</button></div>`;
@@ -1380,6 +1413,7 @@ async function importBrain(file) {
 function resetBrain() {
   if (!confirm(`Delete "${brain.name}" from this browser? Save a backup first if you might want it back.`)) return;
   localStorage.removeItem(STORE_KEY);
+  window.BrainImport?.clearJob();
   brain = null; ui.focus = null; ui.selected = null;
   nodeCache.clear(); objById.clear();
   if (Graph) Graph.graphData({ nodes: [], links: [] });
@@ -1419,6 +1453,7 @@ const actions = {
     $('#ingest').showModal();
   },
   'open-gemini': openGemini,
+  'open-import': () => (window.BrainImport ? window.BrainImport.open() : toast("The importer didn't load. Reload the page.")),
   'open-settings': () => { if (brain) openSettings(); },
   'close-dialog': b => b.closest('dialog').close(),
   'export': exportBrain,
@@ -1515,6 +1550,25 @@ addEventListener('resize', () => {
   bloomPass?.setSize(innerWidth, innerHeight);
 });
 darkMQ.addEventListener('change', () => { applyScheme(); renderLegend(); renderDetail(); });
+
+function spawnNearThemes(thoughts) {
+  const pos = {};
+  thoughts.forEach(t => {
+    const hub = nodeCache.get('theme:' + (t.themes || [])[0]);
+    const c = hub && hub.x != null ? hub : { x: 0, y: 0, z: 0 };
+    pos[t.id] = { x: c.x + rand(22), y: c.y + rand(22), z: c.z + rand(22) };
+  });
+  return pos;
+}
+
+// Shared with import.js, which is loaded after this file.
+window.BrainApp = {
+  $, esc, trunc, toast, count, cap, numWord, uid, clamp, copyText,
+  KINDS, LINK_TYPES, MODELS, SOURCE_LABELS, PALETTE,
+  get brain() { return brain; }, get gemini() { return gemini; },
+  themeById, themeColor, displayColor, freeColor,
+  save, renderAll, spawnNearThemes, openGemini, geminiGenerate, parseJsonText, normalizeResult,
+};
 
 /* ---------- Boot ---------- */
 brain = load();

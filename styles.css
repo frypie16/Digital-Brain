@@ -371,3 +371,34 @@ details, details *, textarea, input, select { box-sizing: border-box; }
   * { transition: none !important; }
   .working::before, .checks li.running .ic { animation: none; }
 }
+
+/* Notes importer */
+#import { width: min(860px, calc(100vw - 24px)); }
+#imp-body { display: grid; gap: 14px; }
+.session-list[hidden], .layers-head[hidden] { display: none; }
+.source-list { flex: 0 1 auto; max-height: 30%; }
+.imp-card { border: 1px solid var(--line); border-radius: 16px; padding: 16px 18px; display: grid; gap: 10px; }
+.imp-card h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.imp-progress { display: grid; gap: 6px; }
+.bar { height: 8px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 12%, transparent); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--spark); border-radius: inherit; transition: width 0.3s; }
+.imp-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.imp-rules-body { display: grid; gap: 10px; margin-top: 10px; }
+#imp-min { width: 120px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: color-mix(in srgb, var(--sky) 55%, transparent); }
+.imp-list { list-style: none; margin: 0; padding: 0; max-height: 44vh; overflow: auto; border: 1px solid var(--line); border-radius: 14px; }
+.imp-row { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.imp-row:last-child { border-bottom: none; }
+.imp-row[hidden] { display: none; }
+.imp-main { display: flex; gap: 8px; align-items: center; color: var(--ink); flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.imp-title { font-family: var(--serif); font-size: 16px; overflow-wrap: anywhere; }
+.imp-meta { color: var(--ink-dim); font-size: 12px; }
+.tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
+.imp-prev { flex-basis: 100%; margin: 0 0 0 26px; color: var(--ink-dim); font-size: 13px; overflow-wrap: anywhere; }
+.imp-thoughts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 40vh; overflow: auto; }
+.imp-thoughts .check { align-items: flex-start; color: var(--ink); }
+.imp-thoughts small { color: var(--ink-dim); }
+.imp-text { display: block; font-family: var(--serif); font-size: 15px; color: var(--ink-dim); margin-top: 2px; }
+.tech { padding-left: 18px; margin: 8px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .imp-prev { margin-left: 0; } }
+
+.imp-tools select.field { width: auto; }

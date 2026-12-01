@@ -37,6 +37,20 @@ Free-tier limits are per Google Cloud project and vary by model; check yours in 
 
 On the free tier, Google may use what you send to improve its products ([Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing)). Decide together whether that's fine for your notes.
 
+## Import your notes
+
+Click **Import notes** and choose the folder you got from your notes app (or its .zip). The importer reads `.txt` and `.md` files, finds every note inside nested folders, and ignores images and attachments. Reading happens on your computer; nothing is sent to Gemini until you click **Start import**.
+
+1. **Filter first.** Every note is listed with a checkbox. Notes that look like noise start unticked, with a tag saying why: very short notes, notes that are mostly numbers or math, notes containing words like "password" or "IBAN" (you can edit that word list under **Filter rules**), and exact copies of another note. Use **Show: Flagged only** to skim them, search to find specific notes, and tick or untick anything by hand.
+2. **Parse in batches.** Ticked notes go to Gemini about 15 at a time. Gemini also skips scratch notes it finds in a batch (calculations, shopping lists, passwords) and tells you why. Each kept note becomes one thought, linked to the themes and to thoughts already in your brain.
+3. **Review each batch** before it's added (on by default), or untick that box to let batches run on their own. New themes Gemini proposes show up as emerging themes you can keep or drop.
+4. **Pause and resume.** Progress is saved in this browser after every batch. If Gemini is busy, the importer waits and retries, then tries a lighter model. If you hit the free daily quota, it stops safely: close the tab and click **Import notes** tomorrow to resume. The manual route (copy the batch prompt into any AI chat and paste the reply back) also works.
+5. **Undo.** **Remove this import from my brain** deletes every thought from that import. Click **Finish** to clear the stored copy of your notes from this browser.
+
+Imported thoughts appear under **Imported notes** in the left panel, which solos them the way a shower session does. Importing the same folder again skips notes that are already in your brain.
+
+The same importer reads a Notion export (choose Notion as the source). It strips the long ID Notion adds to names. That path hasn't been tested against a real Notion export yet.
+
 ## If the 3D view doesn't start
 
 The app loads its 3D libraries from the internet: first from esm.sh, then from jsDelivr as a backup. If neither works, the page shows a card that says why:
@@ -49,7 +63,7 @@ Your thoughts, backups, and Gemini parsing all keep working without the 3D view.
 
 ## Deploy to GitHub Pages
 
-1. Create a repository (public, for free Pages) and add `index.html`, `styles.css`, `app.js`, `README.md`, and `.gitignore`.
+1. Create a repository (public, for free Pages) and add `index.html`, `styles.css`, `app.js`, `import.js`, `README.md`, and `.gitignore`.
 2. In the repository, go to **Settings > Pages**.
 3. Under **Build and deployment**, set **Source** to **Deploy from a branch**, pick `main` and `/ (root)`, and save.
 4. After a minute the site is live at `https://<your-username>.github.io/<repo-name>/`.
@@ -66,6 +80,7 @@ You can both use the same site: each person's brain and key live in their own br
 
 - `index.html`: markup for the 3D view, panels, and dialogs.
 - `styles.css`: design tokens (night sky in dark mode, ink star atlas in light mode) and layout.
+- `import.js`: the notes importer (folder and zip reading, filters, batches, saved progress). It uses helpers that `app.js` shares on `window.BrainApp`.
 - `app.js`, in order:
   - **Config**: storage keys, models, the JSON Schema Gemini fills in.
   - **Gemini**: key storage, `geminiFetch`, `geminiGenerate`, and the connection test. Calls go to `generateContent` with `generationConfig.responseFormat` and fall back to the older `responseMimeType` field if the API rejects it.
