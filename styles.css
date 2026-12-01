@@ -77,6 +77,17 @@ a { color: var(--focus); text-underline-offset: 3px; }
 }
 .status-msg[hidden] { display: none; }
 
+.status-card {
+  position: fixed; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto;
+  display: grid; gap: 12px; padding: 22px 24px;
+  background: var(--panel-solid); border: 1px solid var(--line); border-radius: 18px;
+}
+.status-card[hidden] { display: none; }
+.status-card h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.status-card .why { color: var(--ink); font-size: 15px; }
+.status-card .tech { padding-left: 18px; margin: 8px 0 0; overflow-wrap: anywhere; }
+
 /* Top bar */
 .topbar {
   position: fixed; z-index: 5;

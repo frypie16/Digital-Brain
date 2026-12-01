@@ -571,68 +571,155 @@ function normalizeResult(o) {
 }
 
 /* ---------- 3D graph ---------- */
+// Library sources, tried in order. The glow (bloom) is optional: if it can't load, the brain still shows.
+const PROBES = [['esm.sh', 'https://esm.sh/'], ['jsDelivr', 'https://cdn.jsdelivr.net/'], ['Google Fonts', 'https://fonts.googleapis.com/']];
+const gfx = { details: null };
+
+const errText = e => String((e && e.message) || e || 'Unknown error');
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} took longer than ${ms / 1000} s`)), ms))]);
+function hasWebGL() {
+  try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); }
+  catch { return false; }
+}
+async function probe(url) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 6000);
+  try { await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal }); return true; }
+  catch { return false; } finally { clearTimeout(t); }
+}
+
+async function loadFromEsmSh() {
+  const [three, fg] = await withTimeout(Promise.all([import(LIB.three), import(LIB.graph)]), 30000, 'esm.sh');
+  let bloom = null;
+  try { bloom = (await withTimeout(import(LIB.bloom), 15000, 'The glow effect')).UnrealBloomPass || null; }
+  catch (e) { console.warn('Glow effect unavailable; continuing without it.', e); }
+  return { three, ForceGraph3D: fg.default, UnrealBloomPass: bloom };
+}
+async function loadFromJsDelivr() {
+  const base = 'https://cdn.jsdelivr.net';
+  const graphUrl = `${base}/npm/3d-force-graph@1.77.0/+esm`;
+  let threeUrl = `${base}/npm/three@0.170.0/+esm`;
+  try { // use the same three.js the graph library imports, so both share one copy
+    const src = await withTimeout(fetch(graphUrl).then(r => r.text()), 20000, 'jsDelivr');
+    const m = src.match(/["'](\/npm\/three@[\d.]+\/\+esm)["']/);
+    if (m) threeUrl = base + m[1];
+  } catch {}
+  const [three, fg] = await withTimeout(Promise.all([import(threeUrl), import(graphUrl)]), 30000, 'jsDelivr');
+  return { three, ForceGraph3D: fg.default, UnrealBloomPass: null };
+}
+const LIB_SOURCES = [['esm.sh', loadFromEsmSh], ['jsDelivr', loadFromJsDelivr]];
+
 async function initGraph() {
-  try {
-    const [three, fg, bloom] = await Promise.all([import(LIB.three), import(LIB.graph), import(LIB.bloom)]);
-    THREE = three;
-    const ForceGraph3D = fg.default;
-    try { await document.fonts.load('600 30px "Bricolage Grotesque"'); await document.fonts.load('italic 400 22px "Newsreader"'); } catch {}
+  Graph = null; dust = null; bloomPass = null;
+  $('#graph').innerHTML = '';
+  $('#status-card').hidden = true;
+  const msg = $('#status-msg');
+  msg.textContent = 'Waking up your brain…'; msg.hidden = false;
+  gfx.details = {
+    app: 'digital-brain', when: new Date().toISOString(),
+    page: location.protocol === 'file:' ? 'file (opened from disk)' : location.origin,
+    browser: navigator.userAgent, webgl: hasWebGL(), tried: [], source: null, setupError: null, probes: {},
+  };
+  if (!gfx.details.webgl) return showGraphProblem('webgl');
 
-    const el = $('#graph');
-    try { Graph = new ForceGraph3D(el, { controlType: 'orbit' }); }
-    catch { Graph = ForceGraph3D({ controlType: 'orbit' })(el); }
-
-    Graph
-      .backgroundColor(cssVar('--sky'))
-      .showNavInfo(false)
-      .width(innerWidth).height(innerHeight)
-      .nodeLabel(n => tooltip(n))
-      .nodeThreeObject(n => makeNodeObject(n))
-      .nodeVisibility(n => n.kind !== 'session' || ui.showSessions)
-      .linkVisibility(l => linkVisible(l))
-      .linkColor(l => linkColor(l))
-      .linkOpacity(isDark() ? 0.3 : 0.42)
-      .linkWidth(l => l.kind === 'related' ? 0.7 : 0)
-      .linkDirectionalParticles(l => linkParticles(l))
-      .linkDirectionalParticleWidth(1.8)
-      .linkDirectionalParticleSpeed(0.0045)
-      .linkDirectionalParticleColor(() => cssVar('--spark'))
-      .onNodeClick(n => selectNode(n.id))
-      .onNodeHover(n => { el.style.cursor = n ? 'pointer' : 'grab'; })
-      .onBackgroundClick(() => { ui.selected = null; renderDetail(); setFocus(null, null, { fit: false }); });
-
-    Graph.d3Force('link')
-      .distance(l => l.kind === 'theme' ? (l.primary ? 55 : 95) : l.kind === 'session' ? 32 : 30)
-      .strength(l => l.kind === 'theme' ? (l.primary ? 0.55 : 0.12) : l.kind === 'session' ? 0.22 : 0.45);
-    Graph.d3Force('charge').strength(n => n.kind === 'theme' ? -340 : n.kind === 'session' ? -60 : -32);
-
-    const controls = Graph.controls();
-    if (controls) {
-      controls.autoRotate = !reduceMotion.matches;
-      controls.autoRotateSpeed = 0.35;
-      let idle;
-      controls.addEventListener('start', () => { controls.autoRotate = false; clearTimeout(idle); });
-      controls.addEventListener('end', () => {
-        clearTimeout(idle);
-        idle = setTimeout(() => { controls.autoRotate = !reduceMotion.matches; }, 9000);
-      });
-    }
-
-    bloomPass = new bloom.UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.55, 0.12);
-    bloomPass.strength = isDark() ? 1.0 : 0;
-    Graph.postProcessingComposer().addPass(bloomPass);
-
-    addDust();
-    Graph.cameraPosition({ x: 0, y: 40, z: 380 });
-    requestAnimationFrame(tick);
-    $('#status-msg').hidden = true;
-    if (brain) updateGraph();
-  } catch (err) {
-    console.error(err);
-    const m = $('#status-msg');
-    m.textContent = "The 3D view couldn't load its libraries. Check your internet connection and reload. Your thoughts are safe.";
-    m.hidden = false;
+  let libs = null;
+  for (const [name, loader] of LIB_SOURCES) {
+    try { libs = await loader(); gfx.details.source = name; break; }
+    catch (e) { console.warn(`3D libraries from ${name} failed`, e); gfx.details.tried.push({ source: name, error: errText(e) }); }
   }
+  if (!libs) return showGraphProblem('load');
+
+  try {
+    setupGraph(libs);
+    msg.hidden = true;
+    if (brain) updateGraph();
+  } catch (e) {
+    console.error(e);
+    gfx.details.setupError = errText(e);
+    Graph = null; $('#graph').innerHTML = '';
+    showGraphProblem('setup');
+  }
+}
+
+function setupGraph({ three, ForceGraph3D, UnrealBloomPass }) {
+  THREE = three;
+  const el = $('#graph');
+  try { Graph = new ForceGraph3D(el, { controlType: 'orbit' }); }
+  catch { Graph = ForceGraph3D({ controlType: 'orbit' })(el); }
+
+  Graph
+    .backgroundColor(cssVar('--sky'))
+    .showNavInfo(false)
+    .width(innerWidth).height(innerHeight)
+    .nodeLabel(n => tooltip(n))
+    .nodeThreeObject(n => makeNodeObject(n))
+    .nodeVisibility(n => n.kind !== 'session' || ui.showSessions)
+    .linkVisibility(l => linkVisible(l))
+    .linkColor(l => linkColor(l))
+    .linkOpacity(isDark() ? 0.3 : 0.42)
+    .linkWidth(l => l.kind === 'related' ? 0.7 : 0)
+    .linkDirectionalParticles(l => linkParticles(l))
+    .linkDirectionalParticleWidth(1.8)
+    .linkDirectionalParticleSpeed(0.0045)
+    .linkDirectionalParticleColor(() => cssVar('--spark'))
+    .onNodeClick(n => selectNode(n.id))
+    .onNodeHover(n => { el.style.cursor = n ? 'pointer' : 'grab'; })
+    .onBackgroundClick(() => { ui.selected = null; renderDetail(); setFocus(null, null, { fit: false }); });
+
+  Graph.d3Force('link')
+    .distance(l => l.kind === 'theme' ? (l.primary ? 55 : 95) : l.kind === 'session' ? 32 : 30)
+    .strength(l => l.kind === 'theme' ? (l.primary ? 0.55 : 0.12) : l.kind === 'session' ? 0.22 : 0.45);
+  Graph.d3Force('charge').strength(n => n.kind === 'theme' ? -340 : n.kind === 'session' ? -60 : -32);
+
+  const controls = Graph.controls();
+  if (controls) {
+    controls.autoRotate = !reduceMotion.matches;
+    controls.autoRotateSpeed = 0.35;
+    let idle;
+    controls.addEventListener('start', () => { controls.autoRotate = false; clearTimeout(idle); });
+    controls.addEventListener('end', () => {
+      clearTimeout(idle);
+      idle = setTimeout(() => { controls.autoRotate = !reduceMotion.matches; }, 9000);
+    });
+  }
+
+  if (UnrealBloomPass) {
+    try {
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.0, 0.55, 0.12);
+      bloomPass.strength = isDark() ? 1.0 : 0;
+      Graph.postProcessingComposer().addPass(bloomPass);
+    } catch (e) { console.warn('Glow effect skipped.', e); bloomPass = null; }
+  }
+
+  addDust();
+  Graph.cameraPosition({ x: 0, y: 40, z: 380 });
+  requestAnimationFrame(tick);
+}
+
+async function showGraphProblem(kind) {
+  $('#status-msg').hidden = true;
+  const card = $('#status-card');
+  card.hidden = false;
+  card.innerHTML = '<h2 id="sc-title">The 3D view didn\'t start</h2><p class="hint">Checking what went wrong…</p>';
+  if (kind !== 'webgl') {
+    const res = await Promise.all(PROBES.map(async ([name, url]) => [name, await probe(url)]));
+    res.forEach(([name, ok]) => { gfx.details.probes[name] = ok ? 'reachable' : 'blocked or offline'; });
+  }
+  const p = gfx.details.probes;
+  const libsBlocked = p['esm.sh'] === 'blocked or offline' && p['jsDelivr'] === 'blocked or offline';
+  let why;
+  if (kind === 'webgl') why = "Your browser can't draw 3D graphics right now. In Chrome, open Settings > System, turn on \"Use graphics acceleration when available\", restart Chrome, and reload this page.";
+  else if (kind === 'setup') why = `The libraries loaded, but the 3D view hit an error while starting: ${trunc(gfx.details.setupError, 240)}`;
+  else if (libsBlocked) why = "This browser can't reach the sites that host the 3D libraries (esm.sh and jsDelivr). A VPN, content filter, or ad blocker is the usual cause. Turn it off for this page or try another network, then retry.";
+  else why = "The libraries' sites are reachable, but the libraries didn't load. Retry once; if it keeps failing, copy the details below and share them.";
+  const rows = kind === 'webgl' ? '' : `<ul class="checks">${Object.entries(p).map(([name, v]) =>
+    `<li class="${v === 'reachable' ? 'ok' : 'fail'}"><span class="ic" aria-hidden="true"></span><span><b>${esc(name)}</b><small>${esc(v === 'reachable' ? 'Reachable' : 'Blocked or offline')}</small></span></li>`).join('')}</ul>`;
+  const tried = gfx.details.tried.length
+    ? `<details><summary>Technical details</summary><ul class="hint tech">${gfx.details.tried.map(t => `<li><b>${esc(t.source)}:</b> ${esc(trunc(t.error, 200))}</li>`).join('')}</ul></details>` : '';
+  card.innerHTML = `<h2 id="sc-title">The 3D view didn't start</h2>
+    <p class="hint why">${esc(why)}</p>${rows}${tried}
+    <p class="hint fine">Your thoughts are safe. Everything except the 3D view still works.</p>
+    <div class="row"><button class="btn primary" data-action="retry-3d">Try again</button>
+    <button class="btn" data-action="copy-3d">Copy details</button></div>`;
 }
 
 function addDust() {
@@ -1371,6 +1458,12 @@ const actions = {
   'welcome-add': welcomeAdd,
   'welcome-remove': b => { ui.welcomeThemes.splice(Number(b.dataset.id), 1); renderWelcomeThemes(); },
   'create-brain': createBrain,
+  // A failed module import is remembered until the page reloads, so retrying means reloading. Your brain is saved in the browser.
+  'retry-3d': () => location.reload(),
+  'copy-3d': async () => {
+    const ok = await copyText(JSON.stringify(gfx.details, null, 2));
+    toast(ok ? 'Details copied.' : 'This browser blocked copying.');
+  },
 };
 
 document.addEventListener('click', e => {

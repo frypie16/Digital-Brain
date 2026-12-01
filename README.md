@@ -37,6 +37,16 @@ Free-tier limits are per Google Cloud project and vary by model; check yours in 
 
 On the free tier, Google may use what you send to improve its products ([Gemini API pricing](https://ai.google.dev/gemini-api/docs/pricing)). Decide together whether that's fine for your notes.
 
+## If the 3D view doesn't start
+
+The app loads its 3D libraries from the internet: first from esm.sh, then from jsDelivr as a backup. If neither works, the page shows a card that says why:
+
+- **Both sites blocked or offline**: a VPN, content filter, ad blocker, or a locked-down work network is in the way. Turn it off for this page, try another network such as a phone hotspot, or try another browser, then click **Try again**.
+- **WebGL or graphics acceleration off**: in Chrome, open Settings > System, turn on "Use graphics acceleration when available", restart Chrome, and reload.
+- **Sites reachable but the view still fails**: click **Copy details** and share them. They show which step failed and never include your key.
+
+Your thoughts, backups, and Gemini parsing all keep working without the 3D view.
+
 ## Deploy to GitHub Pages
 
 1. Create a repository (public, for free Pages) and add `index.html`, `styles.css`, `app.js`, `README.md`, and `.gitignore`.
