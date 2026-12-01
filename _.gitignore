@@ -1,0 +1,9 @@
+# Brain backups and keys never go in the repo
+digital-brain-*.json
+*.brain.json
+.env
+.env.*
+
+# OS clutter
+.DS_Store
+Thumbs.db

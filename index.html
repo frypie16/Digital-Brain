@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Digital brain</title>
+<meta name="description" content="A living 3D map of your thoughts, built from notes and shower-thought recordings.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..700&family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="graph" aria-label="3D map of your thoughts"></div>
+<p class="status-msg" id="status-msg">Waking up your brain…</p>
+
+<header class="topbar">
+  <div class="brand">
+    <h1 id="brain-name">Digital brain</h1>
+    <p class="stats" id="brain-stats"></p>
+  </div>
+  <nav class="actions" aria-label="Brain actions">
+    <button class="btn only-mobile" data-action="toggle-layers" aria-expanded="false">Sessions</button>
+    <button class="btn" data-action="open-gemini" id="gemini-btn">
+      <span class="dot-status" id="gemini-dot" data-state="off" aria-hidden="true"></span>
+      <span id="gemini-label">Connect Gemini</span>
+    </button>
+    <button class="btn" data-action="open-settings">Edit brain</button>
+    <button class="btn desktop-only" data-action="export">Save backup</button>
+    <button class="btn primary" data-action="open-ingest">Add shower thoughts</button>
+  </nav>
+</header>
+
+<aside class="panel layers" id="layers" aria-label="Sessions and search">
+  <label class="search"><span class="sr">Search your thoughts</span>
+    <input id="search" type="search" placeholder="Search your thoughts" autocomplete="off">
+  </label>
+  <p class="search-note" id="search-note" hidden></p>
+  <button class="layer-all active" id="layer-all" data-action="clear-focus">Whole brain</button>
+  <div class="layers-head">
+    <h2>Shower sessions</h2>
+    <label class="switch"><input type="checkbox" id="show-sessions" checked> Show rings</label>
+  </div>
+  <ol class="session-list" id="session-list"></ol>
+</aside>
+
+<section class="panel detail" id="detail" hidden aria-live="polite"></section>
+
+<div class="legend" id="legend" role="toolbar" aria-label="Themes"></div>
+
+<!-- Add shower thoughts -->
+<dialog id="ingest" aria-labelledby="ingest-title">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="ingest-title">Add shower thoughts</h2>
+      <button class="close" data-action="close-dialog" aria-label="Close">×</button>
+    </div>
+    <ol class="steps">
+      <li class="step current" data-step="1">
+        <h3>Paste the transcript</h3>
+        <p class="hint">Record on your phone (Voice Memos transcribes for you), then paste the text. Messy is fine.</p>
+        <div class="row">
+          <label>Date<input type="date" id="in-date"></label>
+          <label class="grow">Title (optional)<input id="in-title" placeholder="Gemini will suggest one"></label>
+        </div>
+        <label><span class="sr">Transcript</span>
+          <textarea id="in-transcript" rows="7" placeholder="Okay so in the shower I was thinking…"></textarea>
+        </label>
+        <div class="row between">
+          <button class="linkish" data-action="use-sample">Use a sample transcript</button>
+          <label class="check"><input type="checkbox" id="in-keep" checked> Keep the raw transcript</label>
+        </div>
+      </li>
+      <li class="step" data-step="2">
+        <h3>Parse it</h3>
+        <p class="hint" id="parse-hint">Gemini splits the transcript into thoughts and links them to the rest of your brain.</p>
+        <div class="row">
+          <button class="btn primary" data-action="parse" id="parse-btn">Parse with Gemini</button>
+          <span class="working" id="parse-status" role="status" hidden></span>
+        </div>
+        <p class="error" id="parse-error" role="alert" hidden></p>
+        <details id="manual">
+          <summary>No key, or out of quota? Parse it manually</summary>
+          <div class="manual-body">
+            <p class="hint">Copy the prompt into any AI chat, then paste its whole reply here.</p>
+            <div><button class="btn" data-action="copy-prompt">Copy prompt</button></div>
+            <textarea id="in-prompt" class="code" rows="5" readonly aria-label="Prompt to copy" hidden></textarea>
+            <label><span class="sr">AI reply</span>
+              <textarea id="in-reply" class="code" rows="5" placeholder='The reply starts with {"session": …'></textarea>
+            </label>
+            <div><button class="btn" data-action="preview">Preview reply</button></div>
+          </div>
+        </details>
+      </li>
+      <li class="step" data-step="3">
+        <h3>Review and link it in</h3>
+        <div id="in-preview" class="hint">Your parsed session shows up here.</div>
+        <div><button class="btn primary" id="commit-btn" data-action="commit" disabled>Add to brain</button></div>
+      </li>
+    </ol>
+  </div>
+</dialog>
+
+<!-- Connect Gemini -->
+<dialog id="gemini" aria-labelledby="gemini-title">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="gemini-title">Connect Gemini</h2>
+      <button class="close" data-action="close-dialog" aria-label="Close">×</button>
+    </div>
+    <p class="lede">Gemini reads your transcripts and turns them into linked thoughts. Your key stays in this browser and never goes into backups.</p>
+    <div class="field-group">
+      <label for="gm-key">API key</label>
+      <div class="key-row">
+        <input id="gm-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your Gemini API key">
+        <button class="btn small" data-action="toggle-key" aria-pressed="false" aria-controls="gm-key">Show</button>
+      </div>
+      <p class="hint">No key yet? Create one for free in <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</p>
+    </div>
+    <label>Model<select id="gm-model" class="field"></select></label>
+    <p class="hint">Free-tier keys can't use every model. The test tells you if this one works.</p>
+    <label class="check"><input type="checkbox" id="gm-remember" checked> Remember the key on this device</label>
+    <div class="row">
+      <button class="btn primary" data-action="gemini-test" id="gm-test-btn">Save and test</button>
+      <button class="btn" data-action="gemini-forget">Remove key</button>
+    </div>
+    <ul class="checks" id="gm-results" aria-live="polite" hidden></ul>
+    <div id="gm-report-row" hidden><button class="btn small" data-action="copy-report">Copy test report</button></div>
+    <p class="hint fine">On the free tier, Google may use what you send to improve its products. <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">Gemini API pricing</a></p>
+  </div>
+</dialog>
+
+<!-- Edit brain -->
+<dialog id="settings" aria-labelledby="settings-title">
+  <div class="dlg">
+    <div class="dlg-head">
+      <h2 id="settings-title">Edit brain</h2>
+      <button class="close" data-action="close-dialog" aria-label="Close">×</button>
+    </div>
+    <label>Brain name<input id="set-name"></label>
+    <h3>Themes</h3>
+    <p class="hint">Core themes are your starting map. Gemini proposes new ones (dashed outline) as patterns show up. Uncheck Core to mark one as emerging.</p>
+    <ul class="theme-rows" id="theme-rows"></ul>
+    <div class="row">
+      <label class="grow"><span class="sr">New theme</span><input id="new-theme" placeholder="Add a theme"></label>
+      <button class="btn" data-action="add-theme">Add theme</button>
+    </div>
+    <h3>Backups</h3>
+    <p class="hint">Your brain lives in this browser. Save a backup to move it to another device or to compare brains with a friend. Backups never include your Gemini key.</p>
+    <div class="row">
+      <button class="btn" data-action="export">Save backup</button>
+      <button class="btn" data-action="import">Load backup</button>
+      <button class="btn danger" data-action="reset-brain">Start over</button>
+    </div>
+    <div class="row end">
+      <button class="btn primary" data-action="save-settings">Save changes</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- First run -->
+<dialog id="welcome" aria-labelledby="welcome-title">
+  <div class="dlg">
+    <h2 id="welcome-title">Start your digital brain</h2>
+    <p class="lede">Pick the core themes your thoughts orbit around. You can rename them anytime, and Gemini will suggest new ones as they show up.</p>
+    <label>Name<input id="w-name" value="My brain"></label>
+    <div class="chips" id="w-themes"></div>
+    <div class="row">
+      <label class="grow"><span class="sr">New theme</span><input id="w-new" placeholder="Add a theme"></label>
+      <button class="btn" data-action="welcome-add">Add</button>
+    </div>
+    <div class="row between">
+      <button class="linkish" data-action="import">Load a backup instead</button>
+      <button class="btn primary" data-action="create-brain">Create brain</button>
+    </div>
+  </div>
+</dialog>
+
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
